@@ -55,6 +55,7 @@ struct CopyItemRecord: Identifiable, Hashable, Codable {
     var fileName: String
     var kind: MediaKind
     var fileSize: Int64
+    var sourceModifiedAt: Date?
 
     var status: CopyItemStatus
     var copiedBytes: Int64
@@ -81,6 +82,7 @@ struct CopyItemRecord: Identifiable, Hashable, Codable {
          fileName: String,
          kind: MediaKind,
          fileSize: Int64,
+         sourceModifiedAt: Date? = nil,
          status: CopyItemStatus = .pending,
          copiedBytes: Int64 = 0,
          sourceHash: String? = nil,
@@ -97,6 +99,7 @@ struct CopyItemRecord: Identifiable, Hashable, Codable {
         self.fileName = fileName
         self.kind = kind
         self.fileSize = fileSize
+        self.sourceModifiedAt = sourceModifiedAt
         self.status = status
         self.copiedBytes = copiedBytes
         self.sourceHash = sourceHash

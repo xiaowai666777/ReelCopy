@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Darwin
 
 // MARK: - 拦截原因
 
@@ -53,6 +54,10 @@ struct SessionDeleteFile: Identifiable, Hashable, Sendable {
     var fileSize: Int64
     var kind: MediaKind
     var isSelected: Bool
+    var root: String
+    var fileSystem: NSNumber?
+    var identifier: NSNumber?
+    var modified: Date?
 }
 
 // MARK: - 预检结果
@@ -237,7 +242,7 @@ final class SessionDeletionService {
         // 2) 拷贝任务占用（进行中且引用本场次素材）
         let sessionAssetPaths = Set(session.assets.map(\.url.standardizedFileURL.path))
         var conflicting: [String] = []
-        for task in activeTasks where task.status.isActive {
+        for task in activeTasks where !task.status.isFinished {
             let referenced = task.sessionIDs.contains(session.id)
             let itemHit = task.items.contains { sessionAssetPaths.contains($0.sourceURL.standardizedFileURL.path) }
             if referenced || itemHit {
@@ -250,7 +255,7 @@ final class SessionDeletionService {
                 title: "有 \(conflicting.count) 个拷贝任务正在使用该场次素材",
                 detail: "任务：\(conflicting.prefix(3).joined(separator: "、"))"
                     + (conflicting.count > 3 ? " 等" : "")
-                    + "。请先暂停或取消这些任务，再删除场次。"))
+                    + "。请先等待任务结束或取消任务，再删除场次。"))
         }
 
         // 3) 逐条路径校验
@@ -265,12 +270,23 @@ final class SessionDeletionService {
                 skippable.append(SessionDeletePathIssue(path: rawPath, reason: reason))
                 continue
             }
+            guard SafeDestination.matchesSnapshot(asset.url, size: asset.fileSize, modified: asset.sourceModifiedAt),
+                  let attrs = try? FileManager.default.attributesOfItem(atPath: rawPath),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  (attrs[.size] as? NSNumber)?.int64Value == asset.fileSize else {
+                pathIssues.append(SessionDeletePathIssue(path: rawPath, reason: "源文件在扫描后已改变"))
+                continue
+            }
             files.append(SessionDeleteFile(id: asset.id,
                                            path: rawPath,
                                            fileName: asset.fileName,
                                            fileSize: asset.fileSize,
                                            kind: asset.kind,
-                                           isSelected: asset.isSelected))
+                                           isSelected: asset.isSelected,
+                                           root: root,
+                                           fileSystem: attrs[.systemNumber] as? NSNumber,
+                                           identifier: attrs[.systemFileNumber] as? NSNumber,
+                                           modified: attrs[.modificationDate] as? Date))
         }
 
         if !pathIssues.isEmpty {
@@ -344,6 +360,10 @@ final class SessionDeletionService {
                 detail: "挂载点 \(path) 位于系统目录内，已拦截。"))
         }
 
+        if !FormatService.isCurrentVolume(volume) {
+            blockers.append(SessionDeleteBlocker(kind: .mountPoint, title: "无法确认原存储卡",
+                                                 detail: "设备或挂载路径已改变，请重新插卡并扫描。"))
+        }
         if let bootDisk = FormatService.bootDiskIdentifier() {
             let targetDisk = FormatService.baseDiskIdentifier(FormatService.deviceIdentifier(for: volume) ?? volume.id)
             if let targetDisk, targetDisk == bootDisk {
@@ -469,7 +489,18 @@ final class SessionDeletionService {
                                            errorMessage: "目标是目录，已拒绝删除")
         }
         do {
-            try FileManager.default.removeItem(atPath: file.path)
+            let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
+            guard blockingViolation(root: file.root, path: file.path) == nil,
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  (attrs[.size] as? NSNumber)?.int64Value == file.fileSize,
+                  (attrs[.systemNumber] as? NSNumber) == file.fileSystem,
+                  (attrs[.systemFileNumber] as? NSNumber) == file.identifier,
+                  (attrs[.modificationDate] as? Date) == file.modified else {
+                return SessionDeleteFileResult(id: file.id, path: file.path, fileName: file.fileName,
+                    fileSize: file.fileSize, kind: file.kind, status: .failed, errorMessage: "预检后文件发生变化，已拒绝删除")
+            }
+            // unlink rejects directories, including a directory substituted after the check.
+            guard unlink(file.path) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
             return SessionDeleteFileResult(id: file.id,
                                            path: file.path,
                                            fileName: file.fileName,

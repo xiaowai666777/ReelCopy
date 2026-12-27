@@ -18,3 +18,22 @@ evidence/
 .idea/
 *.xcodeproj/
 xcuserdata/
+
+# Local development tools and platform build output
+.tooling/
+**/bin/
+**/obj/
+**/build/
+**/.gradle/
+**/local.properties
+*.user
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.idsig
+*.pfx
+*.cer
+*.p8
+*.key
+!Mobile/iOS/ReelCopy.xcodeproj/

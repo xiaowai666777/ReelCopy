@@ -143,6 +143,9 @@ struct NamingRule: Identifiable, Hashable, Codable {
 
     /// Token 顺序调整
     mutating func moveToken(fromOffsets source: IndexSet, toOffset destination: Int) {
-        tokens.move(fromOffsets: source, toOffset: destination)
+        let moving = source.compactMap { tokens.indices.contains($0) ? tokens[$0] : nil }
+        let adjusted = destination - source.filter { $0 < destination }.count
+        for index in source.reversed() where tokens.indices.contains(index) { tokens.remove(at: index) }
+        tokens.insert(contentsOf: moving, at: min(max(0, adjusted), tokens.count))
     }
 }

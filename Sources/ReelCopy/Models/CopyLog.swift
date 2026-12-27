@@ -182,6 +182,7 @@ struct CopyLog: Identifiable, Hashable, Codable {
             if let matched = item.hashMatched {
                 line += "\tSHA-256 \(matched ? "一致" : "不一致")"
             }
+            if let hash = item.destinationHash { line += "\t\(hash)" }
             if let note = item.dedupNote {
                 line += "\t\(note)"
             }
@@ -198,7 +199,7 @@ struct CopyLog: Identifiable, Hashable, Codable {
             lines.append("无")
         } else {
             for file in abnormalFiles {
-                lines.append("\(file.fileName)\t\(file.fileSizeText)\t重试 \(file.attemptCount) 次\t\(file.errorMessage)")
+                lines.append("\(file.fileName)\t\(file.fileSizeText)\t尝试 \(file.attemptCount) 次\t\(file.errorMessage)")
                 lines.append("    路径：\(file.filePath)")
             }
         }

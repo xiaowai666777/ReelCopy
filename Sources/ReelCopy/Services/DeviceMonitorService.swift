@@ -137,7 +137,7 @@ final class DeviceMonitorService: ObservableObject {
         guard !existing.isEmpty else { return scanned }
         var merged: [StorageVolume] = []
         for var volume in scanned {
-            if let old = existing.first(where: { $0.id == volume.id || $0.mountURL.path == volume.mountURL.path }) {
+            if let old = existing.first(where: { $0.id == volume.id && $0.mountURL.path == volume.mountURL.path && $0.volumeUUID == volume.volumeUUID }) {
                 volume.scanState = old.scanState
                 volume.lastScanDate = old.lastScanDate
                 volume.assetCount = old.assetCount

@@ -219,6 +219,7 @@ final class VolumeListViewModel: ObservableObject {
     }
 
     func eject(volume: StorageVolume) {
+        guard !env.taskQueue.uses(volume) else { errorMessage = "任务仍在使用此卷，请先结束相关任务"; return }
         guard volume.isEjectSupported else {
             errorMessage = "「\(volume.name)」不支持安全弹出"
             return
@@ -417,6 +418,7 @@ final class VolumeListViewModel: ObservableObject {
                 fileSystem: TargetFileSystem,
                 confirmation: String,
                 volumeName: String?) async -> String? {
+        guard !env.taskQueue.isBusy, !env.taskQueue.uses(volume) else { return "仍有任务使用存储设备，已拒绝格式化" }
         do {
             let outcome = try await env.formatService.format(volume: volume,
                                                              fileSystem: fileSystem,

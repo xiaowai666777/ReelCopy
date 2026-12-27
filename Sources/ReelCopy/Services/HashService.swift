@@ -5,7 +5,12 @@
 //  流式 SHA-256：CryptoKit 增量计算，FileHandle 4MB 分块读取，不整块载入内存。
 //
 
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
+#if canImport(Darwin)
+import Darwin
+#endif
 import Foundation
 
 // MARK: - 进度
@@ -88,11 +93,13 @@ final class HashService: @unchecked Sendable {
     static func sha256HexSynchronously(of url: URL,
                                        chunkSize: Int = HashService.defaultChunkSize,
                                        useNoCache: Bool = true,
+                                       control: CopyControl? = nil,
                                        progress: ((HashProgress) -> Void)? = nil) throws -> String {
         try computeSHA256(url: url,
                           totalBytes: HashService.fileSize(at: url),
                           chunkSize: max(HashService.minimumChunkSize, chunkSize),
                           useNoCache: useNoCache,
+                          control: control,
                           progress: progress)
     }
 
@@ -117,6 +124,7 @@ final class HashService: @unchecked Sendable {
                                       totalBytes: Int64,
                                       chunkSize: Int,
                                       useNoCache: Bool,
+                                      control: CopyControl? = nil,
                                       progress: ((HashProgress) -> Void)?) throws -> String {
         let handle: FileHandle
         do {
@@ -128,13 +136,16 @@ final class HashService: @unchecked Sendable {
 
         if useNoCache {
             // 避免大文件哈希污染系统文件缓存
+            #if canImport(Darwin)
             _ = fcntl(handle.fileDescriptor, F_NOCACHE, 1)
+            #endif
         }
 
         var hasher = SHA256()
         var processed: Int64 = 0
 
         while true {
+            try control?.waitUntilResumed()
             let chunk: Data?
             do {
                 chunk = try handle.read(upToCount: chunkSize)
@@ -149,6 +160,10 @@ final class HashService: @unchecked Sendable {
             progress?(HashProgress(processedBytes: processed, totalBytes: totalBytes))
         }
 
+        try control?.throwIfCancelled()
+        guard processed == totalBytes else {
+            throw HashError.readFailed(url: url, underlying: CocoaError(.fileReadCorruptFile))
+        }
         let digest = hasher.finalize()
         return digest.map { String(format: "%02x", $0) }.joined()
     }

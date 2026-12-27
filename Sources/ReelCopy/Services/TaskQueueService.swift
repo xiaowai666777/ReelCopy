@@ -8,6 +8,7 @@
 
 import Combine
 import Foundation
+import SwiftUI
 
 @MainActor
 final class TaskQueueService: ObservableObject {
@@ -34,7 +35,9 @@ final class TaskQueueService: ObservableObject {
     private let copyEngine: CopyEngine
     private let ejectService: EjectService
     private let logService: LogService
-    private let dedupService: DedupService
+    private let recovery = LocalArchive<CopyTask>("Pending")
+    private var itemIndices: [UUID: [UUID: Int]] = [:]
+    private var ejecting = Set<String>()
     /// 是否启用「文件名 + SHA-256」双判去重（对应设置项 enableHashDedup）
     var deduplicationEnabled: Bool = true
 
@@ -50,12 +53,22 @@ final class TaskQueueService: ObservableObject {
 
     init(copyEngine: CopyEngine = CopyEngine(),
          ejectService: EjectService = EjectService(),
-         logService: LogService? = nil,
-         dedupService: DedupService = DedupService()) {
+         logService: LogService? = nil) {
         self.copyEngine = copyEngine
         self.ejectService = ejectService
         self.logService = logService ?? LogService()
-        self.dedupService = dedupService
+        recovery.load { [weak self] saved in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                for var task in saved where !self.tasks.contains(where: { $0.id == task.id }) {
+                    task.status = .cancelled
+                    task.autoEjectWhenDone = false
+                    task.progress = CopyProgressSnapshot()
+                    task.progress.phaseText = "上次未完成，请连接原存储卡与目标盘后点「重新核对并继续」"
+                    self.tasks.append(task)
+                }
+            }
+        }
     }
 
     // MARK: - 查询
@@ -112,11 +125,30 @@ final class TaskQueueService: ObservableObject {
 
     // MARK: - 入队 / 移除
 
+    func uses(_ volume: StorageVolume) -> Bool {
+        if ejecting.contains(volume.id) { return true }
+        return tasks.contains { task in
+            !task.status.isFinished && (task.sourceVolumeID == volume.id ||
+                SafeDestination.contains(volume.mountURL, task.sourceRootURL) ||
+                SafeDestination.contains(volume.mountURL, task.destinationRootURL))
+        }
+    }
+
+    private func remember(_ task: CopyTask) {
+        recovery.store(task, id: task.id) { [weak self] reason in
+            Task { @MainActor [weak self] in
+                self?.logService.append("无法保存恢复记录：\(reason)", level: .warning, taskID: task.id)
+            }
+        }
+    }
+
     func enqueue(_ task: CopyTask) {
+        guard !tasks.contains(where: { $0.id == task.id }) else { return }
         var queued = task
         queued.status = .pending
         queued.progress = CopyProgressSnapshot()
         tasks.append(queued)
+        remember(queued)
         appendSmokeLog("enqueue 入队 \(task.name)（\(task.totalItems) 个文件）isQueuePaused=\(isQueuePaused) running=\(runningTaskIDs.count) limit=\(maxConcurrentTasks)")
         logService.append("任务已入队：\(task.name)（\(task.totalItems) 个文件）", level: .info, taskID: task.id)
         dispatch()
@@ -127,6 +159,7 @@ final class TaskQueueService: ObservableObject {
         guard !runningTaskIDs.contains(taskID) else { return false }
         guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return false }
         let removed = tasks.remove(at: index)
+        recovery.remove(taskID)
         copyEngine.clearJournal(taskID: removed.id, destinationRoot: removed.destinationRootURL)
         if activeTaskID == taskID { activeTaskID = runningTaskIDs.first }
         dispatch()
@@ -150,6 +183,28 @@ final class TaskQueueService: ObservableObject {
 
     func resume(taskID: UUID) {
         guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        if [.failed, .cancelled].contains(tasks[index].status) {
+            var task = tasks[index]
+            task.status = .pending
+            task.progress = CopyProgressSnapshot()
+            task.startedAt = nil
+            task.finishedAt = nil
+            task.autoEjectWhenDone = false
+            task.enableHashDedup = true
+            for position in task.items.indices {
+                task.items[position].status = .pending
+                task.items[position].copiedBytes = 0
+                task.items[position].lastError = nil
+                task.items[position].dedupNote = nil
+                task.items[position].isSourceSuspected = false
+                task.items[position].destinationHash = nil
+                task.items[position].sourceHash = nil
+            }
+            tasks[index] = task
+            remember(task)
+            dispatch()
+            return
+        }
         guard tasks[index].status == .paused else { return }
         controls[taskID]?.resume()
         tasks[index].status = .running
@@ -213,6 +268,14 @@ final class TaskQueueService: ObservableObject {
                 task.status == .pending
                     && !runningTaskIDs.contains(task.id)
                     && volumeSlots[task.sourceVolumeID] == nil
+                    && !ejecting.contains(task.sourceVolumeID)
+                    && !tasks.contains { active in
+                        runningTaskIDs.contains(active.id) &&
+                        (SafeDestination.contains(active.destinationRootURL, task.destinationRootURL) ||
+                         SafeDestination.contains(task.destinationRootURL, active.destinationRootURL) ||
+                         SafeDestination.contains(active.sourceRootURL, task.destinationRootURL) ||
+                         SafeDestination.contains(task.sourceRootURL, active.destinationRootURL))
+                    }
             }) else { break }
 
             start(taskID: candidate.id)
@@ -226,6 +289,7 @@ final class TaskQueueService: ObservableObject {
 
         let control = CopyControl()
         controls[taskID] = control
+        itemIndices[taskID] = Dictionary(task.items.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
         runningTaskIDs.insert(taskID)
         volumeSlots[task.sourceVolumeID] = taskID
         activeTaskID = taskID
@@ -263,7 +327,8 @@ final class TaskQueueService: ObservableObject {
 
         let engine = copyEngine
         let log = logService
-        let dedup: DedupService? = deduplicationEnabled ? dedupService : nil
+        // Separate indices prevent cross-volume matches during concurrent jobs.
+        let dedup: DedupService? = (queuedTask.enableHashDedup ?? deduplicationEnabled) ? DedupService() : nil
 
         do {
             let result = try await engine.run(
@@ -294,7 +359,7 @@ final class TaskQueueService: ObservableObject {
                 updateTask(taskID: taskID, status: .cancelled)
                 applyPhase(taskID: taskID, text: "已取消")
                 log.append("任务已取消：\(queuedTask.name)", level: .warning, taskID: taskID)
-                engine.clearJournal(taskID: taskID, destinationRoot: queuedTask.destinationRootURL)
+                // Keep the stage and recovery plan. Only an explicit retry may write again.
             } else {
                 updateTask(taskID: taskID, status: .failed)
                 // 失败原因必须直接显示在任务卡上，而不是只留在日志里
@@ -358,7 +423,7 @@ final class TaskQueueService: ObservableObject {
         }
 
         for item in result.abnormalItems {
-            logService.append("源文件异常：\(item.fileName)（重试 \(item.attemptCount) 次仍失败）",
+            logService.append("源文件异常：\(item.fileName)（尝试 \(item.attemptCount) 次仍失败）",
                               level: .error,
                               relativePath: item.relativePath,
                               taskID: taskID)
@@ -369,14 +434,22 @@ final class TaskQueueService: ObservableObject {
         }
 
         registerLog(for: result)
-        copyEngine.clearJournal(taskID: taskID, destinationRoot: result.destinationRootURL)
+        if failed == 0 {
+            recovery.remove(taskID)
+            copyEngine.clearJournal(taskID: taskID, destinationRoot: result.destinationRootURL)
+        }
 
-        if result.autoEjectWhenDone {
+        if result.autoEjectWhenDone && failed == 0 && result.status == .completed &&
+            !tasks.contains(where: { $0.id != taskID && !$0.status.isFinished &&
+                ($0.sourceVolumeID == result.sourceVolumeID || SafeDestination.contains(result.sourceRootURL, $0.destinationRootURL)) }) {
+            ejecting.insert(result.sourceVolumeID)
             let volumeName = result.sourceVolumeName
             let mountURL = result.sourceRootURL
             Task { [weak self] in
                 guard let self else { return }
+                defer { self.ejecting.remove(result.sourceVolumeID); self.dispatch() }
                 do {
+                    try SafeDestination.checkVolume(at: mountURL, expected: result.sourceVolumeUUID)
                     try await self.ejectService.eject(volumeAt: mountURL)
                     self.logService.append("已安全弹出存储卡：\(volumeName)", level: .success, taskID: taskID)
                 } catch {
@@ -398,6 +471,7 @@ final class TaskQueueService: ObservableObject {
         workers[taskID]?.cancel()
         workers.removeValue(forKey: taskID)
         controls.removeValue(forKey: taskID)
+        itemIndices.removeValue(forKey: taskID)
         runningTaskIDs.remove(taskID)
         stageHearts.removeValue(forKey: taskID)
         lastProgressEmit.removeValue(forKey: taskID)
@@ -446,6 +520,7 @@ final class TaskQueueService: ObservableObject {
     }
 
     private func applyProgress(taskID: UUID, snapshot: CopyProgressSnapshot) {
+        guard runningTaskIDs.contains(taskID) else { return }
         // 回写节流：上万个小文件时每文件一次主线程刷新会把界面刷到卡顿，这里限到约 10 次/秒
         let now = Date()
         if let last = lastProgressEmit[taskID], now.timeIntervalSince(last) < 0.1 {
@@ -535,7 +610,7 @@ final class TaskQueueService: ObservableObject {
 
     private func applyItem(taskID: UUID, record: CopyItemRecord) {
         guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        if let itemIndex = tasks[index].items.firstIndex(where: { $0.id == record.id }) {
+        if runningTaskIDs.contains(taskID), let itemIndex = itemIndices[taskID]?[record.id] {
             tasks[index].items[itemIndex] = record
         }
     }

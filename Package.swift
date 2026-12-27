@@ -13,6 +13,12 @@ let package = Package(
         .executableTarget(
             name: "ReelCopy",
             path: "Sources/ReelCopy"
+        ),
+        .testTarget(
+            name: "ReelCopyTests",
+            dependencies: ["ReelCopy"],
+            path: "Tests/Portable",
+            exclude: ["Run.swift", "WindowsSHA256.swift"]
         )
     ],
     swiftLanguageVersions: [.v5]

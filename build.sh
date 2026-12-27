@@ -57,8 +57,9 @@ else
 fi
 
 echo "==> 代码签名（ad-hoc）"
-codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || \
-    echo "    ad-hoc 签名失败（不影响本地运行）"
+plutil -lint "$CONTENTS/Info.plist"
+codesign --force --sign - "$APP_DIR"
+codesign --verify --strict --verbose=2 "$APP_DIR"
 
 echo "==> 完成：$APP_DIR"
 

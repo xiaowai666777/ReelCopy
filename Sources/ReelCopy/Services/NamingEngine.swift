@@ -209,15 +209,32 @@ final class NamingEngine: @unchecked Sendable {
 
     /// 素材落盘文件名：严格保持相机原始文件名（含原始扩展名与大小写），
     /// 仅当目标目录内已存在同名文件时追加 _1、_2 后缀，绝不套用命名模板。
-    func originalFileName(for asset: MediaAsset, takenNames: Set<String>) -> String {
+    func originalFileName(for asset: MediaAsset, takenNames: inout Set<String>) -> String {
+        // Folder sanitization trims leading underscores and hyphens, both common in camera filenames.
+        let file = asset.fileName
+        if takenNames.insert(file.lowercased()).inserted { return file }
         let ext = asset.url.pathExtension
-        var stem = asset.fileName
-        if !ext.isEmpty, stem.lowercased().hasSuffix("." + ext.lowercased()) {
-            stem = String(stem.dropLast(ext.count + 1))
+        let suffix = ext.isEmpty ? "" : "." + ext
+        let stem = String(file.dropLast(suffix.count))
+        var number = 1
+        while true {
+            let ending = "_\(number)" + suffix
+            let name = Self.byteLimited(stem, limit: max(1, 255 - ending.utf8.count)) + ending
+            if takenNames.insert(name.lowercased()).inserted { return name }
+            number += 1
         }
-        stem = sanitize(stem)
-        if stem.isEmpty { stem = "未命名" }
-        return uniqueName(base: stem, extension: ext, taken: takenNames)
+    }
+
+    private static func byteLimited(_ text: String, limit: Int) -> String {
+        guard text.utf8.count > limit else { return text }
+        var result = ""
+        var remaining = limit
+        for character in text {
+            remaining -= character.utf8.count
+            if remaining < 0 { break }
+            result.append(character)
+        }
+        return result
     }
 
     /// 场次目录名（不含扩展名语义）
@@ -274,7 +291,7 @@ final class NamingEngine: @unchecked Sendable {
 
     /// 为一批素材生成目标相对路径。
     /// 结构：大类（可空）/ 场次文件夹（命名规则生成）/ 格式子文件夹（按策略，可空）/ 相机原始文件名。
-    /// 目录内部重名时场次文件夹追加 _2、文件名追加 _1/_2；文件名本身永不被规则改写。
+    /// 目录内部重名时场次文件夹追加 _1、文件名追加 _1/_2；文件名本身永不被规则改写。
     func makePlan(assets: [MediaAsset],
                   sessions: [ShootingSession],
                   rule: NamingRule,
@@ -291,6 +308,7 @@ final class NamingEngine: @unchecked Sendable {
         var takenByFolder: [String: Set<String>] = [:]
         var plan: [NamingPlanItem] = []
         var handled = Set<String>()
+        plan.reserveCapacity(assets.count)
 
         /// 拼装目录：大类（可空）/ 场次 / 格式（可空）
         func directoryPath(sessionFolder: String, asset: MediaAsset) -> String {
@@ -318,17 +336,13 @@ final class NamingEngine: @unchecked Sendable {
             if baseFolder.isEmpty { baseFolder = sanitize(session.name) }
             let folder = uniqueName(base: baseFolder, extension: "", taken: &takenFolders)
 
-            for asset in sessionAssets {
+            for asset in sessionAssets where handled.insert(asset.id).inserted {
                 let directory = directoryPath(sessionFolder: folder, asset: asset)
-                var taken = takenByFolder[directory] ?? []
-                let name = originalFileName(for: asset, takenNames: taken)
-                taken.insert(name.lowercased())
-                takenByFolder[directory] = taken
+                let name = originalFileName(for: asset, takenNames: &takenByFolder[directory, default: []])
 
                 plan.append(NamingPlanItem(asset: asset,
                                            sessionID: session.id,
                                            relativePath: "\(directory)/\(name)"))
-                handled.insert(asset.id)
             }
         }
 
@@ -336,12 +350,9 @@ final class NamingEngine: @unchecked Sendable {
         let orphans = assets.filter { !handled.contains($0.id) }.sorted(by: SessionClassifier.assetOrder)
         if !orphans.isEmpty {
             let folder = uniqueName(base: "未分类", extension: "", taken: &takenFolders)
-            for asset in orphans {
+            for asset in orphans where handled.insert(asset.id).inserted {
                 let directory = directoryPath(sessionFolder: folder, asset: asset)
-                var taken = takenByFolder[directory] ?? []
-                let name = originalFileName(for: asset, takenNames: taken)
-                taken.insert(name.lowercased())
-                takenByFolder[directory] = taken
+                let name = originalFileName(for: asset, takenNames: &takenByFolder[directory, default: []])
                 plan.append(NamingPlanItem(asset: asset,
                                            sessionID: nil,
                                            relativePath: "\(directory)/\(name)"))
@@ -377,6 +388,7 @@ final class NamingEngine: @unchecked Sendable {
             text = text.trimmingCharacters(in: Self.trimmedCharacters)
         }
 
+        text = Self.byteLimited(text, limit: 240)
         // 保留字 / 纯点号兜底
         if text.isEmpty || text == "." || text == ".." {
             return ""
@@ -394,7 +406,7 @@ final class NamingEngine: @unchecked Sendable {
             issues.append("「\(pending.displayName)」需要填写内容")
         }
         if rule.enabledTokens.allSatisfy({ $0.kind != .sequence }) {
-            issues.append("提示：命名规则只影响场次文件夹名；未启用序号时，若多个场次生成同名文件夹将自动追加 _2")
+            issues.append("提示：命名规则只影响场次文件夹名；未启用序号时，若多个场次生成同名文件夹将自动追加 _1")
         }
         return issues
     }

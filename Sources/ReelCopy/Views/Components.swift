@@ -80,6 +80,7 @@ struct KindBadge: View {
         case .image: return .blue
         case .raw: return .orange
         case .video: return .purple
+        case .sidecar: return .teal
         }
     }
 }

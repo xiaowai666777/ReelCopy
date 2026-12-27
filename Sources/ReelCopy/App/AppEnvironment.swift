@@ -89,7 +89,6 @@ final class AppEnvironment: ObservableObject {
     let hashService: HashService
     let sessionClassifier: SessionClassifier
     let namingEngine: NamingEngine
-    let dedupService: DedupService
     let copyEngine: CopyEngine
     let taskQueue: TaskQueueService
     let ejectService: EjectService
@@ -112,15 +111,12 @@ final class AppEnvironment: ObservableObject {
         self.hashService = HashService()
         self.sessionClassifier = SessionClassifier()
         self.namingEngine = NamingEngine()
-        let dedupService = DedupService()
         let copyEngine = CopyEngine()
         let logService = LogService()
-        self.dedupService = dedupService
         self.copyEngine = copyEngine
         self.logService = logService
         self.taskQueue = TaskQueueService(copyEngine: copyEngine,
-                                          logService: logService,
-                                          dedupService: dedupService)
+                                          logService: logService)
         self.taskQueue.deduplicationEnabled = settings.enableHashDedup
         self.ejectService = EjectService()
         self.formatService = FormatService()

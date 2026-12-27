@@ -18,6 +18,7 @@ enum CaptureDateSource: String, Codable, CaseIterable, Hashable {
     case fileCreation
     /// 文件系统修改时间
     case fileModification
+    case companion
 
     var displayName: String {
         switch self {
@@ -25,6 +26,7 @@ enum CaptureDateSource: String, Codable, CaseIterable, Hashable {
         case .containerMetadata: return "容器元数据"
         case .fileCreation: return "文件创建时间"
         case .fileModification: return "文件修改时间"
+        case .companion: return "同名素材时间"
         }
     }
 
@@ -32,7 +34,7 @@ enum CaptureDateSource: String, Codable, CaseIterable, Hashable {
     var isReliable: Bool {
         switch self {
         case .exifOriginal, .containerMetadata: return true
-        case .fileCreation, .fileModification: return false
+        case .fileCreation, .fileModification, .companion: return false
         }
     }
 }
@@ -58,6 +60,7 @@ struct MediaAsset: Identifiable, Hashable, Codable {
     var url: URL
     var kind: MediaKind
     var fileSize: Int64
+    var sourceModifiedAt: Date?
     var captureDate: Date
     var captureDateSource: CaptureDateSource
     var pixelWidth: Int
@@ -76,6 +79,7 @@ struct MediaAsset: Identifiable, Hashable, Codable {
          kind: MediaKind,
          fileSize: Int64,
          captureDate: Date,
+         sourceModifiedAt: Date? = nil,
          captureDateSource: CaptureDateSource = .fileModification,
          pixelWidth: Int = 0,
          pixelHeight: Int = 0,
@@ -90,6 +94,7 @@ struct MediaAsset: Identifiable, Hashable, Codable {
         self.url = url
         self.kind = kind
         self.fileSize = fileSize
+        self.sourceModifiedAt = sourceModifiedAt
         self.captureDate = captureDate
         self.captureDateSource = captureDateSource
         self.pixelWidth = pixelWidth

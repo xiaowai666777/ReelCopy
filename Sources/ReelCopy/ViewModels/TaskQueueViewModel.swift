@@ -144,7 +144,7 @@ final class TaskQueueViewModel: ObservableObject {
     }
 
     func clearFinished() {
-        let finishedIDs = queue.tasks.filter { $0.status.isFinished }.map { $0.id }
+        let finishedIDs = queue.tasks.filter { $0.status == .completed }.map { $0.id }
         guard finishedIDs.isEmpty == false else { return }
         for id in finishedIDs {
             _ = queue.remove(taskID: id)
@@ -202,7 +202,7 @@ final class TaskQueueViewModel: ObservableObject {
 
     func ejectVolumesIfNeeded(for task: CopyTask) {
         guard task.autoEjectWhenDone, task.status == .completed else { return }
-        guard let volume = env.volumes.first(where: { $0.id == task.sourceVolumeID }) else { return }
+        guard let volume = env.volumes.first(where: { $0.id == task.sourceVolumeID }), !queue.uses(volume) else { return }
         Task { [weak self] in
             guard let self else { return }
             do {
