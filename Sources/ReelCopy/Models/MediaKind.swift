@@ -11,6 +11,7 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
     case image
     case raw
     case video
+    case sidecar
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
         case .image: return "图片"
         case .raw: return "RAW"
         case .video: return "视频"
+        case .sidecar: return "附属"
         }
     }
 
@@ -29,6 +31,7 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
         case .image: return "图片"
         case .raw: return "RAW"
         case .video: return "视频"
+        case .sidecar: return "附属"
         }
     }
 
@@ -37,6 +40,7 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
         case .image: return "photo"
         case .raw: return "camera.aperture"
         case .video: return "film"
+        case .sidecar: return "doc.on.doc"
         }
     }
 
@@ -46,18 +50,21 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
         case .image: return 0
         case .raw: return 1
         case .video: return 2
+        case .sidecar: return 3
         }
     }
 
     var preferredFileExtensions: [String] {
         switch self {
         case .image:
-            return ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "webp", "bmp", "gif"]
+            return ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "webp", "bmp", "gif", "avif", "jxl", "hif"]
         case .raw:
             return ["arw", "cr3", "cr2", "dng", "nef", "raf", "orf", "rw2", "pef", "srw",
-                    "sr2", "3fr", "erf", "kdc", "mrw", "nrw", "x3f", "rwl", "iiq", "mos", "dcr"]
+                    "sr2", "3fr", "erf", "kdc", "mrw", "nrw", "x3f", "rwl", "iiq", "mos", "dcr", "crw", "raw"]
+        case .sidecar:
+            return ["xmp", "srt", "thm", "aae", "dop", "wav", "bmn"]
         case .video:
-            return ["mp4", "mov", "mxf", "avi", "mts", "m2ts", "m4v", "mpg", "mpeg", "mkv"]
+            return ["mp4", "mov", "mxf", "avi", "mts", "m2ts", "m4v", "mpg", "mpeg", "mkv", "webm", "wmv", "braw", "r3d", "insv", "lrv", "m2t", "ts"]
         }
     }
 
@@ -65,7 +72,7 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
     var isImageIOPreferred: Bool {
         switch self {
         case .image, .raw: return true
-        case .video: return false
+        case .video, .sidecar: return false
         }
     }
 
@@ -75,8 +82,9 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
     static let rawExtensions: Set<String> = Set(MediaKind.raw.preferredFileExtensions)
     static let videoExtensions: Set<String> = Set(MediaKind.video.preferredFileExtensions)
 
+    static let sidecarExtensions = Set(MediaKind.sidecar.preferredFileExtensions)
     static let allSupportedExtensions: Set<String> =
-        imageExtensions.union(rawExtensions).union(videoExtensions)
+        imageExtensions.union(rawExtensions).union(videoExtensions).union(sidecarExtensions)
 
     /// 依据扩展名判定素材大类（大小写不敏感，可传入带点或不带点的扩展名）
     static func kind(forExtension fileExtension: String) -> MediaKind? {
@@ -88,6 +96,7 @@ enum MediaKind: String, Codable, CaseIterable, Identifiable, Hashable {
         if videoExtensions.contains(ext) { return .video }
         if rawExtensions.contains(ext) { return .raw }
         if imageExtensions.contains(ext) { return .image }
+        if sidecarExtensions.contains(ext) { return .sidecar }
         return nil
     }
 

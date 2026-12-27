@@ -543,8 +543,9 @@ final class CopySetupViewModel: ObservableObject {
             return nil
         }
 
+        let selectedIDs = Set(assets.map(\.id))
         let selectedSessionIDs = sessions.filter { session in
-            session.assets.contains { asset in assets.contains { $0.id == asset.id } }
+            session.assets.contains { asset in selectedIDs.contains(asset.id) }
         }.map { $0.id }
 
         let items = plan.map { item in
@@ -554,6 +555,7 @@ final class CopySetupViewModel: ObservableObject {
                            fileName: item.fileName,
                            kind: item.asset.kind,
                            fileSize: item.asset.fileSize,
+                           sourceModifiedAt: item.asset.sourceModifiedAt,
                            sessionID: item.sessionID)
         }
 
@@ -580,12 +582,17 @@ final class CopySetupViewModel: ObservableObject {
                         sourceVolumeName: volume.name,
                         sourceRootURL: volume.mountURL,
                         destinationRootURL: root,
+                        sourceVolumeUUID: volume.volumeUUID,
+                        destinationVolumeUUID: SafeDestination.volumeID(at: root),
                         sessionIDs: selectedSessionIDs,
                         namingRule: namingRule,
                         createFormatSubfolders: createFormatSubfolders,
                         verificationMode: verificationMode,
                         autoEjectWhenDone: autoEject && volume.isEjectSupported,
                         maxRetryCount: maxRetryCount,
+                        chunkSizeBytes: env.settings.chunkSizeBytes,
+                        preserveTimestamps: env.settings.preserveTimestamps,
+                        enableHashDedup: enableHashDedup,
                         items: items)
     }
 }

@@ -165,6 +165,9 @@ struct TaskRowView: View {
                 if row.canResume {
                     Button("继续", action: onResume).controlSize(.mini)
                 }
+                if row.status == .failed || row.status == .cancelled {
+                    Button("重新核对并继续", action: onResume).controlSize(.mini)
+                }
                 if row.canCancel {
                     Button("取消", action: onCancel).controlSize(.mini).foregroundColor(.red)
                 }

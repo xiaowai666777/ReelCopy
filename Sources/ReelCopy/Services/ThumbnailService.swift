@@ -206,6 +206,8 @@ final class ThumbnailService: @unchecked Sendable {
             return try await imageThumbnail(url: url, kind: kind, maxPixelSize: maxPixelSize)
         case .video:
             return try await videoThumbnail(url: url, maxPixelSize: maxPixelSize)
+        case .sidecar:
+            return await MainActor.run { NSWorkspace.shared.icon(forFile: url.path) }
         }
     }
 

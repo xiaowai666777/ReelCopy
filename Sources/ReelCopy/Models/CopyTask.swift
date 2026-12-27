@@ -58,7 +58,7 @@ enum VerificationMode: String, Codable, CaseIterable, Identifiable, Hashable {
     case off
     /// 拷贝边算源哈希，拷贝完成后重读目标比对 SHA-256
     case sha256
-    /// 严格：目标文件全量重读比对
+    /// 严格：回读目标，并额外复读源文件
     case strict
 
     var id: String { rawValue }
@@ -67,7 +67,7 @@ enum VerificationMode: String, Codable, CaseIterable, Identifiable, Hashable {
         switch self {
         case .off: return "关闭"
         case .sha256: return "SHA-256"
-        case .strict: return "严格（全量重读）"
+        case .strict: return "严格（额外复读源文件）"
         }
     }
 
@@ -75,7 +75,7 @@ enum VerificationMode: String, Codable, CaseIterable, Identifiable, Hashable {
         switch self {
         case .off: return "仅拷贝，不做完整性校验"
         case .sha256: return "拷贝完成后比对源与目标的 SHA-256"
-        case .strict: return "拷贝完成后从磁盘全量重读目标文件再比对"
+        case .strict: return "回读目标并额外复读源文件，三次 SHA-256 必须一致"
         }
     }
 
@@ -146,7 +146,7 @@ struct CopyProgressSnapshot: Codable, Hashable {
     }
 
     var progressText: String {
-        "\(completedItems)/\(totalItems)"
+        "\(completedItems + skippedItems + failedItems)/\(totalItems)"
     }
 
     var bytesText: String {
@@ -167,6 +167,8 @@ struct CopyTask: Identifiable, Hashable, Codable {
     var sourceVolumeName: String
     var sourceRootURL: URL
     var destinationRootURL: URL
+    var sourceVolumeUUID: String?
+    var destinationVolumeUUID: String?
 
     /// 参与本次任务的场次
     var sessionIDs: [UUID]
@@ -176,6 +178,9 @@ struct CopyTask: Identifiable, Hashable, Codable {
     var verificationMode: VerificationMode
     var autoEjectWhenDone: Bool
     var maxRetryCount: Int
+    var chunkSizeBytes: Int?
+    var preserveTimestamps: Bool?
+    var enableHashDedup: Bool?
 
     var status: CopyTaskStatus
     var items: [CopyItemRecord]
@@ -191,12 +196,17 @@ struct CopyTask: Identifiable, Hashable, Codable {
          sourceVolumeName: String,
          sourceRootURL: URL,
          destinationRootURL: URL,
+         sourceVolumeUUID: String? = nil,
+         destinationVolumeUUID: String? = nil,
          sessionIDs: [UUID] = [],
          namingRule: NamingRule = NamingRule.defaultRule(),
          createFormatSubfolders: Bool = false,
          verificationMode: VerificationMode = .sha256,
          autoEjectWhenDone: Bool = false,
          maxRetryCount: Int = 3,
+         chunkSizeBytes: Int? = nil,
+         preserveTimestamps: Bool? = nil,
+         enableHashDedup: Bool? = nil,
          status: CopyTaskStatus = .pending,
          items: [CopyItemRecord] = [],
          progress: CopyProgressSnapshot = CopyProgressSnapshot(),
@@ -209,12 +219,17 @@ struct CopyTask: Identifiable, Hashable, Codable {
         self.sourceVolumeName = sourceVolumeName
         self.sourceRootURL = sourceRootURL
         self.destinationRootURL = destinationRootURL
+        self.sourceVolumeUUID = sourceVolumeUUID
+        self.destinationVolumeUUID = destinationVolumeUUID
         self.sessionIDs = sessionIDs
         self.namingRule = namingRule
         self.createFormatSubfolders = createFormatSubfolders
         self.verificationMode = verificationMode
         self.autoEjectWhenDone = autoEjectWhenDone
         self.maxRetryCount = maxRetryCount
+        self.chunkSizeBytes = chunkSizeBytes
+        self.preserveTimestamps = preserveTimestamps
+        self.enableHashDedup = enableHashDedup
         self.status = status
         self.items = items
         self.progress = progress
@@ -277,7 +292,11 @@ struct CopyTask: Identifiable, Hashable, Codable {
 
     /// 带 ~ 缩写的落盘路径，用于界面上有限宽度内展示
     var landingDirectoryDisplayPath: String {
+        #if os(macOS)
         (landingDirectoryPath as NSString).abbreviatingWithTildeInPath
+        #else
+        landingDirectoryPath
+        #endif
     }
 
     var summaryText: String {

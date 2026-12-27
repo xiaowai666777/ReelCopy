@@ -193,9 +193,12 @@ final class FormatService: @unchecked Sendable {
         }
 
         // 与启动盘同物理盘时无条件拒绝（整卡擦除会毁掉系统）
-        let bootDisk = Self.bootDiskIdentifier()
-        let targetDisk = Self.baseDiskIdentifier(Self.deviceIdentifier(for: volume) ?? volume.id)
-        if let bootDisk, let targetDisk, bootDisk == targetDisk {
+        guard Self.isCurrentVolume(volume),
+              let bootDisk = Self.bootDiskIdentifier(),
+              let targetDisk = Self.baseDiskIdentifier(Self.deviceIdentifier(for: volume) ?? volume.id) else {
+            throw FormatError.riskySourceVolume(reason: "无法核对设备标识或原挂载点，请重新扫描")
+        }
+        if bootDisk == targetDisk {
             throw FormatError.riskySourceVolume(reason: "「\(volume.name)」与启动盘同属 \(bootDisk)，格式化会破坏系统")
         }
     }
@@ -225,7 +228,7 @@ final class FormatService: @unchecked Sendable {
             guard let resolved = Self.deviceIdentifier(for: volume) else {
                 throw FormatError.deviceUnresolved(volumeName: volume.name)
             }
-            guard Self.isValidDeviceIdentifier(resolved) else {
+            guard Self.isValidDeviceIdentifier(resolved), Self.isCurrentVolume(volume) else {
                 throw FormatError.deviceUnresolved(volumeName: volume.name)
             }
             return resolved
@@ -239,7 +242,9 @@ final class FormatService: @unchecked Sendable {
         var observed: String?
         for _ in 0..<10 {
             try? await Task.sleep(nanoseconds: 500_000_000)
-            if let current = Self.fileSystemType(at: volume.mountURL.path) {
+            if let info = Self.diskInfo(device), let mount = info["MountPoint"] as? String,
+               !mount.isEmpty, info["DeviceIdentifier"] as? String == device,
+               let current = Self.fileSystemType(at: mount) {
                 observed = current
                 if current == expected { break }
             }
@@ -248,10 +253,7 @@ final class FormatService: @unchecked Sendable {
             throw FormatError.verificationFailed(detail: "文件系统为 \(observed)，期望 \(expected)")
         }
         if observed == nil {
-            // 卡被重新挂载到别的路径时无法就地确认，只要 diskutil 返回成功即视为完成
-            if !output.contains("Finished erase") && !output.contains("Unmounting disk") {
-                throw FormatError.verificationFailed(detail: "未检测到格式化后的卷")
-            }
+            throw FormatError.verificationFailed(detail: "命令已结束，但未能确认重新挂载后的卷，请手动检查")
         }
 
         return FormatOutcome(volumeName: targetName,
@@ -291,6 +293,32 @@ final class FormatService: @unchecked Sendable {
             }
             return output
         }.value
+    }
+
+    private static func diskInfo(_ path: String) -> [String: Any]? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: diskUtilPath)
+        process.arguments = ["info", "-plist", path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
+    }
+
+    /// A BSD number can be reused. Refuse stale confirmations after unplug/reinsert.
+    static func isCurrentVolume(_ volume: StorageVolume) -> Bool {
+        let path = volume.mountURL.standardizedFileURL.path
+        guard let info = diskInfo(path), info["MountPoint"] as? String == path,
+              let identifier = info["DeviceIdentifier"] as? String, isValidDeviceIdentifier(identifier),
+              identifier == (volume.bsdName ?? volume.id), info["Internal"] as? Bool == false,
+              let expected = volume.volumeUUID, !expected.isEmpty,
+              let current = SafeDestination.volumeID(at: volume.mountURL)
+        else { return false }
+        return current == expected
     }
 
     /// 通过 diskutil info 解析 BSD 设备标识（如 disk4s1）

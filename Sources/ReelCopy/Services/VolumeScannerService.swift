@@ -167,6 +167,7 @@ final class VolumeScannerService: @unchecked Sendable {
         var url: URL
         var kind: MediaKind
         var fileSize: Int64
+        var modified: Date?
         /// 相对卷根的来源文件夹路径（如 DCIM/100MEDIA），根目录为空串
         var sourceFolder: String
     }
@@ -195,7 +196,7 @@ final class VolumeScannerService: @unchecked Sendable {
         var skippedDirectories: [String] = []
         var unreadablePaths: [String] = []
 
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .fileSizeKey, .nameKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .nameKey]
         var enumeratorOptions: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
         if !options.includeHidden {
             enumeratorOptions.insert(.skipsHiddenFiles)
@@ -212,14 +213,17 @@ final class VolumeScannerService: @unchecked Sendable {
         }
 
         var candidates: [Candidate] = []
+        let resourceKeys = Set(keys)
         var discoveredBytes: Int64 = 0
         var lastReport = Date.distantPast
 
         for case let url as URL in enumerator {
             if Task.isCancelled { break }
 
-            let values = try? url.resourceValues(forKeys: Set(keys))
+            let values = try? url.resourceValues(forKeys: resourceKeys)
+            guard values != nil else { unreadablePaths.append(url.path); continue }
 
+            if values?.isSymbolicLink == true { enumerator.skipDescendants(); continue }
             if values?.isDirectory == true {
                 let name = (values?.name ?? url.lastPathComponent).lowercased()
                 if options.skipSystemDirectories, Self.skippedDirectoryNames.contains(name) {
@@ -236,11 +240,13 @@ final class VolumeScannerService: @unchecked Sendable {
             guard let kind = MediaKind.kind(for: url) else { continue }
 
             let fileSize = Int64(values?.fileSize ?? 0)
+            guard fileSize > 0 else { unreadablePaths.append(url.path); continue }
             guard fileSize >= options.minimumFileSize else { continue }
 
             candidates.append(Candidate(url: url,
                                         kind: kind,
                                         fileSize: fileSize,
+                                        modified: values?.contentModificationDate,
                                         sourceFolder: Self.relativeSourceFolder(for: url, root: root)))
             discoveredBytes += fileSize
 
@@ -333,6 +339,7 @@ final class VolumeScannerService: @unchecked Sendable {
                                currentFileName: "",
                                discoveredBytes: assets.totalBytes))
 
+        SessionClassifier.alignSidecars(&assets)
         return assets
     }
 
@@ -346,6 +353,7 @@ final class VolumeScannerService: @unchecked Sendable {
             kind: candidate.kind,
             fileSize: metadata.fileSize > 0 ? metadata.fileSize : candidate.fileSize,
             captureDate: metadata.captureDate ?? Date(timeIntervalSince1970: 0),
+            sourceModifiedAt: candidate.modified,
             captureDateSource: metadata.captureDateSource,
             pixelWidth: metadata.pixelWidth,
             pixelHeight: metadata.pixelHeight,

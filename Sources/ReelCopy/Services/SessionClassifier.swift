@@ -49,7 +49,29 @@ final class SessionClassifier: @unchecked Sendable {
     /// 稳定的素材排序：拍摄时间优先，同时间按文件名自然序
     static func assetOrder(_ lhs: MediaAsset, _ rhs: MediaAsset) -> Bool {
         if lhs.captureDate != rhs.captureDate { return lhs.captureDate < rhs.captureDate }
-        return lhs.fileName.localizedStandardCompare(rhs.fileName) == .orderedAscending
+        let nameOrder = lhs.fileName.localizedStandardCompare(rhs.fileName)
+        if nameOrder == .orderedSame { return lhs.id < rhs.id }
+        return nameOrder == .orderedAscending
+    }
+
+    /// Keep an edited subtitle or XMP next to its same-directory primary when grouping by time.
+    static func alignSidecars(_ assets: inout [MediaAsset]) {
+        guard assets.contains(where: { $0.kind == .sidecar }) else { return }
+        var sources: [String: MediaAsset] = [:]
+        for asset in assets where asset.kind != .sidecar {
+            let key = asset.url.deletingPathExtension().path.lowercased()
+            if let current = sources[key], current.kind.sortIndex >= asset.kind.sortIndex { continue }
+            sources[key] = asset
+        }
+        for i in assets.indices where assets[i].kind == .sidecar && assets[i].fileExtension != "wav" {
+            let base = assets[i].url.deletingPathExtension()
+            let key = base.path.lowercased()
+            let extra = MediaKind.kind(for: base) != nil ? sources[base.deletingPathExtension().path.lowercased()] : nil
+            if let paired = sources[key] ?? extra {
+                assets[i].captureDate = paired.captureDate
+                assets[i].captureDateSource = .companion
+            }
+        }
     }
 
     // MARK: - 自动分类

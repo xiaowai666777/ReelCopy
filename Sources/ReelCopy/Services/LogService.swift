@@ -20,6 +20,19 @@ final class LogService: ObservableObject {
     private let maxEntries = 5_000
     private let fileManager = FileManager.default
 
+    private let archive = LocalArchive<CopyLog>("History")
+    private var clearedSinceLaunch = false
+
+    init() {
+        archive.load(limit: 100) { [weak self] saved in
+            Task { @MainActor [weak self] in
+                guard let self, !self.clearedSinceLaunch else { return }
+                let known = Set(self.taskLogs.map(\.taskID))
+                self.taskLogs.insert(contentsOf: saved.reversed().filter { !known.contains($0.taskID) }, at: 0)
+            }
+        }
+    }
+
     // MARK: - 写入
 
     func append(_ message: String,
@@ -62,6 +75,11 @@ final class LogService: ObservableObject {
     }
 
     func register(log: CopyLog) {
+        archive.store(log, id: log.taskID) { [weak self] reason in
+            Task { @MainActor [weak self] in
+                self?.append("记录未能保存：\(reason)", level: .warning, taskID: log.taskID)
+            }
+        }
         if let index = taskLogs.firstIndex(where: { $0.taskID == log.taskID }) {
             taskLogs[index] = log
         } else {
@@ -74,11 +92,14 @@ final class LogService: ObservableObject {
     }
 
     func removeTaskLog(withID taskID: UUID) {
+        archive.remove(taskID)
         taskLogs.removeAll { $0.taskID == taskID }
         entries.removeAll { $0.taskID == taskID }
     }
 
     func clearTaskLogs() {
+        clearedSinceLaunch = true
+        archive.clear()
         taskLogs.removeAll()
     }
 

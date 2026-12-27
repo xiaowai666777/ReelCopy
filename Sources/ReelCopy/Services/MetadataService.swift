@@ -58,6 +58,8 @@ final class MetadataService: @unchecked Sendable {
             result = imageMetadata(for: url)
         case .video:
             result = await videoMetadata(for: url)
+        case .sidecar:
+            result = .fallback(fileSize: 0)
         }
 
         result.fileSize = Self.fileSize(at: url)

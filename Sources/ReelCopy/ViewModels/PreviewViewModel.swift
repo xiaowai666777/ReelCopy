@@ -117,6 +117,9 @@ final class PreviewViewModel: ObservableObject {
 
         if asset.isVideo {
             prepareVideo(asset)
+        } else if asset.kind == .sidecar {
+            player = nil
+            image = NSWorkspace.shared.icon(forFile: asset.url.path)
         } else {
             player = nil
             loadImage(asset)

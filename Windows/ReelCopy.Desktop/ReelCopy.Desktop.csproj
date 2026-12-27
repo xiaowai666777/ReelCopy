@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ReelCopy</AssemblyName>
+    <ApplicationIcon Condition="Exists('ReelCopy.ico')">ReelCopy.ico</ApplicationIcon>
+    <AssemblyTitle>ReelCopy · 拓卡</AssemblyTitle>
+    <Product>ReelCopy</Product>
+    <RootNamespace>ReelCopy.Desktop</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReelCopy.UITests" />
+    <ProjectReference Include="../ReelCopy.Core/ReelCopy.Core.csproj" />
+  </ItemGroup>
+</Project>

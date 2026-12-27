@@ -1,0 +1,255 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		333333333333333333333100 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReelCopyPhone.swift"; path = "ReelCopyPhone.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333200 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333100;
+		};
+		333333333333333333333101 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PhonePlan.swift"; path = "PhonePlan.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333201 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333101;
+		};
+		333333333333333333333102 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PhoneScanner.swift"; path = "PhoneScanner.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333202 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333102;
+		};
+		333333333333333333333103 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PhoneModel.swift"; path = "PhoneModel.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333203 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333103;
+		};
+		333333333333333333333104 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppSettings.swift"; path = "../../Sources/ReelCopy/Models/AppSettings.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333204 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333104;
+		};
+		333333333333333333333105 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MediaAsset.swift"; path = "../../Sources/ReelCopy/Models/MediaAsset.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333205 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333105;
+		};
+		333333333333333333333106 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MediaKind.swift"; path = "../../Sources/ReelCopy/Models/MediaKind.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333206 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333106;
+		};
+		333333333333333333333107 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "NamingRule.swift"; path = "../../Sources/ReelCopy/Models/NamingRule.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333207 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333107;
+		};
+		333333333333333333333108 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "NamingToken.swift"; path = "../../Sources/ReelCopy/Models/NamingToken.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333208 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333108;
+		};
+		333333333333333333333109 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CopyItemRecord.swift"; path = "../../Sources/ReelCopy/Models/CopyItemRecord.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333209 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333109;
+		};
+		333333333333333333333110 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CopyTask.swift"; path = "../../Sources/ReelCopy/Models/CopyTask.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333210 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333110;
+		};
+		333333333333333333333111 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ShootingSession.swift"; path = "../../Sources/ReelCopy/Models/ShootingSession.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333211 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333111;
+		};
+		333333333333333333333112 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HashService.swift"; path = "../../Sources/ReelCopy/Services/HashService.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333212 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333112;
+		};
+		333333333333333333333113 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "DedupService.swift"; path = "../../Sources/ReelCopy/Services/DedupService.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333213 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333113;
+		};
+		333333333333333333333114 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CopyEngine.swift"; path = "../../Sources/ReelCopy/Services/CopyEngine.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333214 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333114;
+		};
+		333333333333333333333115 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SafeDestination.swift"; path = "../../Sources/ReelCopy/Services/SafeDestination.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333215 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333115;
+		};
+		333333333333333333333116 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SessionClassifier.swift"; path = "../../Sources/ReelCopy/Services/SessionClassifier.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333216 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333116;
+		};
+		333333333333333333333117 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "NamingEngine.swift"; path = "../../Sources/ReelCopy/Services/NamingEngine.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333217 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333117;
+		};
+		333333333333333333333118 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LocalArchive.swift"; path = "../../Sources/ReelCopy/Services/LocalArchive.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333218 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333118;
+		};
+		333333333333333333333119 = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CopyLog.swift"; path = "../../Sources/ReelCopy/Models/CopyLog.swift"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333219 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333119;
+		};
+		333333333333333333333120 = {
+			isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333220 = {
+			isa = PBXBuildFile; fileRef = 333333333333333333333120;
+		};
+		333333333333333333333121 = {
+			isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info.plist"; path = "Info.plist"; sourceTree = SOURCE_ROOT;
+		};
+		333333333333333333333331 = {
+			isa = PBXProject;
+			attributes = { LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = { 333333333333333333333332 = { CreatedOnToolsVersion = 16.0; }; }; };
+			buildConfigurationList = 333333333333333333333310;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = ("zh-Hans", en, Base);
+			mainGroup = 333333333333333333333333;
+			productRefGroup = 333333333333333333333335;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (333333333333333333333332,);
+		};
+		333333333333333333333332 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 333333333333333333333311;
+			buildPhases = (333333333333333333333337,333333333333333333333338,333333333333333333333339,);
+			buildRules = ();
+			dependencies = ();
+			name = ReelCopyPhone;
+			productName = ReelCopyPhone;
+			productReference = 333333333333333333333336;
+			productType = "com.apple.product-type.application";
+		};
+		333333333333333333333333 = {
+			isa = PBXGroup;
+			children = (333333333333333333333100, 333333333333333333333101, 333333333333333333333102, 333333333333333333333103, 333333333333333333333334, 333333333333333333333120, 333333333333333333333121, 333333333333333333333335,);
+			sourceTree = "<group>";
+		};
+		333333333333333333333334 = {
+			isa = PBXGroup; children = (333333333333333333333104, 333333333333333333333105, 333333333333333333333106, 333333333333333333333107, 333333333333333333333108, 333333333333333333333109, 333333333333333333333110, 333333333333333333333111, 333333333333333333333112, 333333333333333333333113, 333333333333333333333114, 333333333333333333333115, 333333333333333333333116, 333333333333333333333117, 333333333333333333333118, 333333333333333333333119,);
+			name = "Shared Core"; sourceTree = "<group>";
+		};
+		333333333333333333333335 = {
+			isa = PBXGroup; children = (333333333333333333333336,); name = Products; sourceTree = "<group>";
+		};
+		333333333333333333333336 = {
+			isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ReelCopyPhone.app; sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		333333333333333333333337 = {
+			isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (333333333333333333333200, 333333333333333333333201, 333333333333333333333202, 333333333333333333333203, 333333333333333333333204, 333333333333333333333205, 333333333333333333333206, 333333333333333333333207, 333333333333333333333208, 333333333333333333333209, 333333333333333333333210, 333333333333333333333211, 333333333333333333333212, 333333333333333333333213, 333333333333333333333214, 333333333333333333333215, 333333333333333333333216, 333333333333333333333217, 333333333333333333333218, 333333333333333333333219,); runOnlyForDeploymentPostprocessing = 0;
+		};
+		333333333333333333333338 = {
+			isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
+		};
+		333333333333333333333339 = {
+			isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (333333333333333333333220,); runOnlyForDeploymentPostprocessing = 0;
+		};
+		333333333333333333333310 = {
+			isa = XCConfigurationList; buildConfigurations = (333333333333333333333312, 333333333333333333333313,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+		};
+		333333333333333333333312 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+			name = Debug;
+		};
+		333333333333333333333313 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		333333333333333333333311 = {
+			isa = XCConfigurationList; buildConfigurations = (333333333333333333333314, 333333333333333333333315,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+		};
+		333333333333333333333314 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.reelcopy.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		333333333333333333333315 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.reelcopy.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+	};
+	rootObject = 333333333333333333333331;
+}

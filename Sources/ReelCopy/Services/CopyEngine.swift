@@ -7,7 +7,9 @@
 //  约束：全程不允许整块读入内存；不允许阻塞主线程；取消 / 暂停可在分块粒度即时响应。
 //
 
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import Foundation
 
 // MARK: - 进度数据结构
@@ -203,7 +205,7 @@ struct CopyJournal: Codable {
     var updatedAt: Date
     var entries: [String: CopyJournalEntry]
 
-    static let currentVersion = 1
+    static let currentVersion = 2
 }
 
 /// journal 持久化（线程安全、原子写、按间隔节流）
@@ -240,7 +242,7 @@ final class CopyJournalStore: @unchecked Sendable {
         )
         journal.updatedAt = Date()
         lock.unlock()
-        save(force: true)
+        save(force: false)
     }
 
     func noteProgress(sourcePath: String, copiedBytes: Int64) {
@@ -331,6 +333,7 @@ final class CopyEngine: @unchecked Sendable {
     }
 
     func availableBytes(at url: URL) -> Int64? {
+        #if canImport(Darwin)
         do {
             let values = try url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             if let capacity = values.volumeAvailableCapacityForImportantUsage {
@@ -339,6 +342,7 @@ final class CopyEngine: @unchecked Sendable {
         } catch {
             // 回退到 syscall
         }
+        #endif
         if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
            let free = attributes[.systemFreeSize] as? NSNumber {
             return free.int64Value
@@ -376,12 +380,14 @@ final class CopyEngine: @unchecked Sendable {
                   verificationMode: VerificationMode = .sha256,
                   maxRetryCount: Int = 3,
                   startOffset: Int64 = 0,
+                  preserveTimestamps: Bool = true,
+                  chunkOverride: Int? = nil,
                   control: CopyControl? = nil,
                   checkpoint: ((Int64) -> Void)? = nil,
                   progress: ((CopyItemProgressUpdate) -> Void)? = nil) async throws -> CopyItemRecord {
         let destination = destinationURL.standardizedFileURL
-        let chunk = chunkSize
-        let attempts = max(1, maxRetryCount)
+        let chunk = min(32 * 1024 * 1024, max(Self.minimumChunkSize, chunkOverride ?? chunkSize))
+        let attempts = 1 + min(10, max(0, maxRetryCount))
 
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
@@ -390,6 +396,7 @@ final class CopyEngine: @unchecked Sendable {
                                                             destination: destination,
                                                             verificationMode: verificationMode,
                                                             maxAttempts: attempts,
+                                                            preserveTimestamps: preserveTimestamps,
                                                             startOffset: startOffset,
                                                             chunkSize: chunk,
                                                             control: control,
@@ -428,7 +435,25 @@ final class CopyEngine: @unchecked Sendable {
 
         // 1) 目标目录可写性：可能触发 createDirectory，放到后台
         phase?("正在检查目标目录…")
-        try await runOffMain { try self.ensureDestinationWritable(root) }
+        let sourceRoot = task.sourceRootURL
+        #if os(macOS)
+        let originalSource = task.sourceVolumeUUID
+        let originalTarget = task.destinationVolumeUUID
+        #endif
+        try await runOffMain {
+            try SafeDestination.validate(source: sourceRoot, destination: root)
+            #if os(macOS)
+            try SafeDestination.checkVolume(at: sourceRoot, expected: originalSource)
+            try SafeDestination.checkVolume(at: root, expected: originalTarget)
+            #endif
+            guard FileManager.default.fileExists(atPath: sourceRoot.path),
+                  FileManager.default.fileExists(atPath: root.path) else {
+                throw CopyEngineError.destinationUnwritable(path: root.path, reason: "来源或目标已断开，请重新连接")
+            }
+            try self.ensureDestinationWritable(root)
+            _ = try SafeDestination.child(root: root, relative: ".reelcopy/journal")
+            _ = try SafeDestination.child(root: root, relative: ".reelcopy/dedup-index.json")
+        }
         try control?.throwIfCancelled()
 
         // 2) 去重索引：可能递归遍历上万文件，必须离开主线程，并逐段回报进度、可随时取消
@@ -440,20 +465,24 @@ final class CopyEngine: @unchecked Sendable {
         let copyable = task.items.filter { $0.status != .completed && $0.status != .skipped }
         guard !copyable.isEmpty else { throw CopyEngineError.noCopyableItems }
 
-        // 3) 空间校验：volumeAvailableCapacity 也是同步 syscall，同样放后台
-        let requiredBytes = copyable.reduce(Int64(0)) { $0 + max($1.fileSize, 0) }
-        phase?("正在校验可用空间…")
-        try await runOffMain { try self.checkSpace(requiredBytes: requiredBytes, at: root) }
+        // 跳过已有副本后，再逐文件检查空间。续拷只需预留尚未写入的字节。
         try control?.throwIfCancelled()
 
         // 4) journal 读取（磁盘 I/O）也放后台，避免首帧卡顿
         phase?("正在准备断点续拷记录…")
         let journalStore = try await runOffMainValue { self.makeJournalStore(for: task, root: root, resume: resumeFromJournal) }
 
+        defer {
+            journalStore.save(force: true)
+            if let saved = Self.loadJournal(at: journalStore.fileURL) {
+                cache(journal: saved, root: root)
+            }
+        }
         let tracker = TaskProgressTracker(totalItems: task.items.count,
                                           totalBytes: task.items.reduce(Int64(0)) { $0 + max($1.fileSize, 0) },
                                           skippedItems: task.items.filter { $0.status == .skipped }.count,
-                                          completedItems: task.items.filter { $0.status == .completed }.count)
+                                          completedItems: task.items.filter { $0.status == .completed }.count,
+                                          finishedBytes: task.items.filter { $0.status.isSuccess }.reduce(0) { $0 + $1.fileSize })
 
         task.startedAt = task.startedAt ?? Date()
         if task.status == .pending || task.status == .preparing {
@@ -464,39 +493,44 @@ final class CopyEngine: @unchecked Sendable {
         for index in task.items.indices {
             let item = task.items[index]
             if item.status == .completed || item.status == .skipped { continue }
-            if item.status == .cancelled { continue }
+
 
             try control?.waitUntilResumed()
             try control?.throwIfCancelled()
 
+            #if os(macOS)
+            try SafeDestination.checkVolume(at: sourceRoot, expected: originalSource)
+            try SafeDestination.checkVolume(at: root, expected: originalTarget)
+            #endif
             let relative = item.relativePath.isEmpty ? item.fileName : item.relativePath
-            let destination = root.appendingPathComponent(relative)
+            let destination = try SafeDestination.child(root: root, relative: relative)
+            guard SafeDestination.contains(sourceRoot, item.sourceURL),
+                  !SafeDestination.contains(root, item.sourceURL),
+                  !SafeDestination.isLink(item.sourceURL) else {
+                throw CopyEngineError.sourceUnreadable(path: item.sourceURL.path, reason: "来源越界或为符号链接")
+            }
             tracker.beginItem(item.fileName)
-
-            // journal 断点续拷：目标已有部分内容且大小吻合才续传
-            var startOffset: Int64 = 0
-            if resumeFromJournal,
-               let entry = journalStore.entry(forSourcePath: item.sourceURL.path),
-               entry.status != CopyItemStatus.completed.rawValue,
-               entry.copiedBytes > 0,
-               entry.copiedBytes < max(item.fileSize, 1),
-               let size = existingFileSize(at: destination),
-               size == entry.copiedBytes {
-                startOffset = entry.copiedBytes
+            guard SafeDestination.matchesSnapshot(item.sourceURL, size: item.fileSize, modified: item.sourceModifiedAt) else {
+                var changed = item
+                changed.status = .failed
+                changed.lastError = "来源已改变或不可读，请重新扫描"
+                task.items[index] = changed
+                tracker.finishItem(changed)
+                journalStore.noteItem(changed, destinationPath: destination.path)
+                itemUpdate?(changed)
+                continue
             }
 
-            // 去重（文件名 + SHA-256 双判）：命中则跳过该项，不重复写入
+            // Only an item-specific staging file can be resumed. Never append to a named user file.
+            let stage = SafeDestination.stage(for: destination, itemID: item.id)
+            let staged = SafeDestination.regularSize(stage, singleLink: true) ?? 0
+            let startOffset: Int64 = resumeFromJournal && staged > 0 && staged <= item.fileSize ? staged : 0
             if let deduplication,
-               let note = deduplicationSkipNote(item: item,
-                                                service: deduplication,
-                                                resumeOffset: startOffset) {
-                var skippedRecord = item
-                skippedRecord.status = .skipped
-                skippedRecord.dedupNote = note
-                skippedRecord.destinationURL = destination
+               let skippedRecord = try duplicate(item: item, planned: destination, root: root,
+                                                  service: deduplication, control: control) {
                 task.items[index] = skippedRecord
                 tracker.finishItem(skippedRecord)
-                journalStore.noteItem(skippedRecord, destinationPath: destination.path)
+                journalStore.noteItem(skippedRecord, destinationPath: skippedRecord.destinationURL?.path ?? destination.path)
                 itemUpdate?(skippedRecord)
                 if let snapshot = tracker.snapshot(includeCurrent: false) {
                     progress?(snapshot)
@@ -505,14 +539,14 @@ final class CopyEngine: @unchecked Sendable {
             }
 
             do {
+                try checkSpace(requiredBytes: max(0, item.fileSize - startOffset), at: root)
                 try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true,
                                                         attributes: nil)
             } catch {
                 var record = item
                 record.status = .failed
-                record.lastError = CopyEngineError.destinationUnwritable(path: destination.path,
-                                                                          reason: "无法创建目标目录").localizedDescription
+                record.lastError = error.localizedDescription
                 record.destinationURL = destination
                 task.items[index] = record
                 tracker.finishItem(record)
@@ -521,6 +555,10 @@ final class CopyEngine: @unchecked Sendable {
                 continue
             }
 
+            var pending = item
+            pending.copiedBytes = startOffset
+            pending.status = .copying
+            journalStore.noteItem(pending, destinationPath: destination.path)
             var record: CopyItemRecord
             Self.smoke("开始拷贝 \(item.fileName) size=\(item.fileSize)")
             do {
@@ -529,6 +567,8 @@ final class CopyEngine: @unchecked Sendable {
                                             verificationMode: task.verificationMode,
                                             maxRetryCount: task.maxRetryCount,
                                             startOffset: startOffset,
+                                            preserveTimestamps: task.preserveTimestamps ?? true,
+                                            chunkOverride: task.chunkSizeBytes,
                                             control: control,
                                             checkpoint: { copied in
                                                 journalStore.noteProgress(sourcePath: item.sourceURL.path,
@@ -546,6 +586,7 @@ final class CopyEngine: @unchecked Sendable {
                 if case .cancelled = error {
                     var cancelledRecord = item
                     cancelledRecord.status = .cancelled
+                    cancelledRecord.copiedBytes = SafeDestination.regularSize(stage, singleLink: true) ?? 0
                     task.items[index] = cancelledRecord
                     journalStore.noteItem(cancelledRecord, destinationPath: destination.path)
                     journalStore.save(force: true)
@@ -558,17 +599,28 @@ final class CopyEngine: @unchecked Sendable {
                 failedRecord.lastError = error.localizedDescription
                 failedRecord.destinationURL = destination
                 record = failedRecord
+            } catch {
+                record = item
+                record.status = .failed
+                record.lastError = error.localizedDescription
+                record.destinationURL = destination
             }
 
-            record.destinationURL = destination
+            let published = record.destinationURL ?? destination
+            record.destinationURL = published
+            if published.lastPathComponent != destination.lastPathComponent {
+                record.fileName = published.lastPathComponent
+                record.relativePath = ((relative as NSString).deletingLastPathComponent as NSString)
+                    .appendingPathComponent(record.fileName)
+            }
             task.items[index] = record
             tracker.finishItem(record)
-            journalStore.noteItem(record, destinationPath: destination.path)
+            journalStore.noteItem(record, destinationPath: published.path)
             if record.status == .completed, let deduplication {
                 // 逐条只更新内存索引，落盘在任务收尾统一做一次（原来每拷完一个文件就整表落盘，上万文件时是 O(n²)）
                 deduplication.register(fileName: record.fileName,
                                        fileSize: record.fileSize,
-                                       absolutePath: destination.path,
+                                       absolutePath: published.path,
                                        relativePath: record.relativePath,
                                        sha256: record.destinationHash ?? record.sourceHash,
                                        persistTo: nil)
@@ -606,6 +658,7 @@ final class CopyEngine: @unchecked Sendable {
     // MARK: - 后台执行工具
 
     /// 自测日志（仅在设置 REELCOPY_SMOKE_LOG 时写文件，线程安全）
+    private static let smokeLock = NSLock()
     nonisolated static func smoke(_ message: String) {
         guard let path = ProcessInfo.processInfo.environment["REELCOPY_SMOKE_LOG"],
               !path.isEmpty else { return }
@@ -613,8 +666,8 @@ final class CopyEngine: @unchecked Sendable {
         stamp.dateFormat = "HH:mm:ss.SSS"
         let line = "[\(stamp.string(from: Date()))] engine: \(message)\n"
         let url = URL(fileURLWithPath: path)
-        objc_sync_enter(CopyEngine.self)
-        defer { objc_sync_exit(CopyEngine.self) }
+        smokeLock.lock()
+        defer { smokeLock.unlock() }
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
             if let data = line.data(using: .utf8) { handle.write(data) }
@@ -684,35 +737,49 @@ final class CopyEngine: @unchecked Sendable {
         }
     }
 
-    /// 双判去重：同名 + 同大小 + 同 SHA-256 才跳过；返回跳过原因，未命中返回 nil
-    private func deduplicationSkipNote(item: CopyItemRecord,
-                                       service: DedupService,
-                                       resumeOffset: Int64) -> String? {
-        // 断点续拷场景不参与去重（目标文件未写完，属同一个待完成条目）
-        guard resumeOffset == 0 else { return nil }
-
-        let verdict = service.evaluate(fileName: item.fileName, fileSize: item.fileSize)
-
-        switch verdict {
-        case .duplicate:
-            return "目标库已存在同名且内容一致的素材（SHA-256 相同），已跳过"
-        case let .needsHashCheck(matched):
-            guard let sourceHash = try? HashService.sha256HexSynchronously(of: item.sourceURL) else {
-                return nil
-            }
-            let matchedURL = URL(fileURLWithPath: matched.absolutePath)
-            guard let destinationHash = try? HashService.sha256HexSynchronously(of: matchedURL) else {
-                return nil
-            }
-            service.updateHash(destinationHash, forAbsolutePath: matched.absolutePath)
-            let resolved = service.resolve(entry: matched,
-                                           sourceHash: sourceHash,
-                                           destinationHash: destinationHash)
-            guard resolved.shouldSkip else { return nil }
-            return "目标库已存在同名同大小且 SHA-256 一致的素材（\(matched.relativePath)），已跳过"
-        case .unique, .sameNameDifferentSize, .sameNameDifferentContent:
-            return nil
+    /// Re-read the actual destination in this task's root. A cached hash is never proof of a backup.
+    private func duplicate(item: CopyItemRecord, planned: URL, root: URL, service: DedupService,
+                           control: CopyControl?) throws -> CopyItemRecord? {
+        guard SafeDestination.regularSize(item.sourceURL) == item.fileSize else { return nil }
+        var candidates = service.entries(matchingFileName: item.fileName)
+            .filter { $0.fileSize == item.fileSize }.map { URL(fileURLWithPath: $0.absolutePath) }
+        var index = 1
+        while index <= 100_000 {
+            try control?.waitUntilResumed()
+            let url = SafeDestination.numbered(planned, index: index)
+            guard FileManager.default.fileExists(atPath: url.path) else { break }
+            candidates.append(url)
+            index += 1
         }
+        var visited = Set<String>()
+        var sourceDigest: String?
+        for url in candidates {
+            try control?.waitUntilResumed()
+            guard visited.insert(url.path).inserted, SafeDestination.contains(root, url),
+                  SafeDestination.regularSize(url) == item.fileSize else { continue }
+            if sourceDigest == nil {
+                sourceDigest = try? HashService.sha256HexSynchronously(of: item.sourceURL, control: control)
+                try control?.throwIfCancelled()
+            }
+            guard let hash = sourceDigest else { return nil }
+            let saved = try? HashService.sha256HexSynchronously(of: url, control: control)
+            try control?.throwIfCancelled()
+            guard saved == hash,
+                  SafeDestination.matchesSnapshot(item.sourceURL, size: item.fileSize, modified: item.sourceModifiedAt),
+                  SafeDestination.regularSize(url) == item.fileSize else { continue }
+            let relative = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            var match = item
+            match.destinationURL = url
+            match.relativePath = relative
+            match.status = .skipped
+            match.lastError = nil
+            match.isSourceSuspected = false
+            match.sourceHash = hash
+            match.destinationHash = saved
+            match.dedupNote = "目标库中内容一致，已跳过（\(relative)）"
+            return match
+        }
+        return nil
     }
 
     // MARK: - journal 访问
@@ -728,9 +795,9 @@ final class CopyEngine: @unchecked Sendable {
         let url = Self.journalURL(taskID: task.id, destinationRoot: root)
         var journal: CopyJournal
 
-        if resume, let cached = cachedJournal(taskID: task.id) {
-            journal = cached
-        } else if resume, let loaded = Self.loadJournal(at: url) {
+        if resume, let loaded = Self.loadJournal(at: url),
+           loaded.version == CopyJournal.currentVersion, loaded.taskID == task.id,
+           loaded.destinationRootPath == root.path {
             journal = loaded
         } else {
             journal = CopyJournal(version: CopyJournal.currentVersion,
@@ -798,19 +865,13 @@ final class CopyEngine: @unchecked Sendable {
         journalLock.lock()
         let root = destinationRoot ?? journalRoots[taskID]
         journalCache.removeValue(forKey: taskID)
+        journalRoots.removeValue(forKey: taskID)
         journalLock.unlock()
 
-        if let root {
-            try? FileManager.default.removeItem(at: Self.journalURL(taskID: taskID, destinationRoot: root))
+        if let root, let url = try? SafeDestination.child(root: root, relative: ".reelcopy/journal/\(taskID.uuidString).json"),
+           SafeDestination.regularSize(url, singleLink: true) != nil {
+            try? FileManager.default.removeItem(at: url)
         }
-    }
-
-    private func existingFileSize(at url: URL) -> Int64? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        if let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize {
-            return Int64(size)
-        }
-        return nil
     }
 
     // MARK: - 单个文件的同步实现
@@ -819,6 +880,7 @@ final class CopyEngine: @unchecked Sendable {
                                     destination: URL,
                                     verificationMode: VerificationMode,
                                     maxAttempts: Int,
+                                    preserveTimestamps: Bool,
                                     startOffset: Int64,
                                     chunkSize: Int,
                                     control: CopyControl?,
@@ -835,24 +897,30 @@ final class CopyEngine: @unchecked Sendable {
             return record
         }
 
-        let totalBytes = max(item.fileSize, HashService.fileSize(at: sourceURL))
-        record.fileSize = totalBytes
-
+        guard sourceURL.standardizedFileURL != destination,
+              SafeDestination.matchesSnapshot(sourceURL, size: item.fileSize, modified: item.sourceModifiedAt),
+              let totalBytes = SafeDestination.regularSize(sourceURL), totalBytes == item.fileSize else {
+            record.status = .failed
+            record.lastError = "源文件在扫描后发生变化，或目标与源文件相同"
+            return record
+        }
+        let manager = FileManager.default
+        try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let originalDate = try manager.attributesOfItem(atPath: sourceURL.path)[.modificationDate] as? Date
+        var stage = SafeDestination.stage(for: destination, itemID: item.id)
         var offset = min(max(0, startOffset), totalBytes)
+        if offset == 0 && manager.fileExists(atPath: stage.path) {
+            stage = SafeDestination.stage(for: destination, itemID: UUID())
+        }
         var lastFailure: CopyEngineError?
         var sourceSuspected = false
 
         for attempt in 1...maxAttempts {
             record.attemptCount = attempt
-            if attempt > 1 {
-                offset = 0
-                try? FileManager.default.removeItem(at: destination)
-            }
-
             do {
                 try control?.waitUntilResumed()
                 let result = try transfer(source: sourceURL,
-                                          destination: destination,
+                                          destination: stage,
                                           totalBytes: totalBytes,
                                           startOffset: offset,
                                           chunkSize: chunkSize,
@@ -861,6 +929,15 @@ final class CopyEngine: @unchecked Sendable {
                                           checkpoint: checkpoint,
                                           progress: progress)
 
+                try control?.waitUntilResumed()
+                let after = try manager.attributesOfItem(atPath: sourceURL.path)[.modificationDate] as? Date
+                guard originalDate == after, SafeDestination.regularSize(sourceURL) == totalBytes else {
+                    throw CopyEngineError.sourceUnreadable(path: sourceURL.path, reason: "拷贝时源文件已改变")
+                }
+                if preserveTimestamps, let date = originalDate {
+                    try manager.setAttributes([.modificationDate: date], ofItemAtPath: stage.path)
+                }
+                record.destinationURL = try SafeDestination.publish(stage, to: destination, control: control)
                 record.copiedBytes = totalBytes
                 record.sourceHash = result.sourceHash
                 record.destinationHash = result.destinationHash
@@ -878,14 +955,16 @@ final class CopyEngine: @unchecked Sendable {
                 if error.impliesSourceProblem {
                     sourceSuspected = true
                 }
-                // 续传起点失效：下一轮从头开始
-                offset = 0
             } catch {
                 lastFailure = .destinationUnwritable(path: destination.path,
                                                      reason: error.localizedDescription)
             }
+            // Keep only this item's private staging file. Never delete or truncate the final destination.
+            offset = SafeDestination.regularSize(stage, singleLink: true) ?? 0
+            if offset > totalBytes { break }
         }
 
+        record.copiedBytes = offset
         record.status = .failed
         record.isSourceSuspected = sourceSuspected
         record.lastError = lastFailure?.localizedDescription ?? "拷贝失败"
@@ -918,28 +997,31 @@ final class CopyEngine: @unchecked Sendable {
         defer { try? sourceHandle.close() }
 
         var hasher = SHA256()
-        var resumeOffset = startOffset
-
-        if resumeOffset > 0 {
-            do {
-                try sourceHandle.seek(toOffset: UInt64(resumeOffset))
-            } catch {
-                throw CopyEngineError.sourceUnreadable(path: source.path, reason: error.localizedDescription)
-            }
-        } else {
-            hasher = SHA256()
-        }
-
-        let opened = try openDestination(at: destination, resumeOffset: resumeOffset)
-        let destinationHandle = opened.handle
-        resumeOffset = opened.offset
+        let destinationHandle = try SafeDestination.handle(for: destination, resumeAt: startOffset)
         defer { try? destinationHandle.close() }
-
-        var written = resumeOffset
+        var written: Int64 = 0
+        // Even with optional final verification disabled, never accept a stale or damaged prefix.
+        while written < startOffset {
+            try control?.waitUntilResumed()
+            let count = Int(min(Int64(chunkSize), startOffset - written))
+            guard let prefix = try sourceHandle.read(upToCount: count), prefix.count == count,
+                  let prior = try destinationHandle.read(upToCount: count), prefix == prior else {
+                try sourceHandle.seek(toOffset: 0)
+                try destinationHandle.truncate(atOffset: 0)
+                try destinationHandle.seek(toOffset: 0)
+                written = 0
+                hasher = SHA256()
+                break
+            }
+            hasher.update(data: prefix)
+            written += Int64(count)
+            progress?(CopyItemProgressUpdate(copiedBytes: written, totalBytes: totalBytes,
+                                             bytesPerSecond: 0, phase: .verifying))
+        }
         var meter = TransferSpeedMeter()
         meter.reset(bytes: written)
 
-        var lastCheckpointAt = Date.distantPast
+        var lastCheckpointAt = Date()
 
         while true {
             try control?.waitUntilResumed()
@@ -959,7 +1041,7 @@ final class CopyEngine: @unchecked Sendable {
                                                             reason: error.localizedDescription)
             }
 
-            if resumeOffset == 0 { hasher.update(data: chunk) }
+            if verificationMode.isEnabled { hasher.update(data: chunk) }
             written += Int64(chunk.count)
 
             let speed = meter.update(totalBytes: written)
@@ -971,16 +1053,16 @@ final class CopyEngine: @unchecked Sendable {
             let now = Date()
             if now.timeIntervalSince(lastCheckpointAt) >= 2 {
                 lastCheckpointAt = now
-                try? destinationHandle.synchronize()
+                try destinationHandle.synchronize()
                 checkpoint?(written)
             }
         }
 
-        try? destinationHandle.synchronize()
+        try destinationHandle.synchronize()
 
         // 尺寸校验：目标必须与源一致，否则视为写失败
-        let writtenSize = HashService.fileSize(at: destination)
-        guard writtenSize == totalBytes else {
+        let writtenSize = SafeDestination.regularSize(destination, singleLink: true) ?? -1
+        guard written == totalBytes, writtenSize == totalBytes else {
             throw CopyEngineError.destinationUnwritable(path: destination.path,
                                                         reason: "写入长度不一致（\(writtenSize)/\(totalBytes)）")
         }
@@ -997,31 +1079,22 @@ final class CopyEngine: @unchecked Sendable {
         let destinationHash: String
         do {
             destinationHash = try HashService.sha256HexSynchronously(of: destination,
-                                                                     chunkSize: chunkSize)
+                                                                     chunkSize: chunkSize, control: control)
         } catch {
+            try control?.throwIfCancelled()
             throw CopyEngineError.destinationUnwritable(path: destination.path,
                                                         reason: "目标文件读取失败")
         }
 
-        let sourceHash: String
-        if resumeOffset == 0 {
-            // 边拷边算，无需重读源文件
-            sourceHash = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        } else {
-            do {
-                sourceHash = try HashService.sha256HexSynchronously(of: source, chunkSize: chunkSize)
-            } catch {
-                throw CopyEngineError.sourceUnreadable(path: source.path,
-                                                       reason: "源文件复算哈希失败")
-            }
-        }
+        let sourceHash = hasher.finalize().map { String(format: "%02x", $0) }.joined()
 
         if verificationMode == .strict {
             // 严格模式：源文件从磁盘重新读取复算一次，排除读取过程中的偶发错误
             let recheck: String
             do {
-                recheck = try HashService.sha256HexSynchronously(of: source, chunkSize: chunkSize)
+                recheck = try HashService.sha256HexSynchronously(of: source, chunkSize: chunkSize, control: control)
             } catch {
+                try control?.throwIfCancelled()
                 throw CopyEngineError.sourceUnreadable(path: source.path, reason: "源文件复算哈希失败")
             }
             guard recheck == sourceHash else {
@@ -1038,33 +1111,6 @@ final class CopyEngine: @unchecked Sendable {
         return TransferResult(sourceHash: sourceHash, destinationHash: destinationHash)
     }
 
-    /// 打开（或续开）目标文件
-    private static func openDestination(at url: URL, resumeOffset: Int64) throws -> (handle: FileHandle, offset: Int64) {
-        let fileManager = FileManager.default
-        try? fileManager.createDirectory(at: url.deletingLastPathComponent(),
-                                         withIntermediateDirectories: true,
-                                         attributes: nil)
-
-        if resumeOffset > 0,
-           fileManager.fileExists(atPath: url.path),
-           let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
-           let size = values.fileSize,
-           Int64(size) == resumeOffset {
-            do {
-                let handle = try FileHandle(forUpdating: url)
-                try handle.seek(toOffset: UInt64(resumeOffset))
-                return (handle, resumeOffset)
-            } catch {
-                throw CopyEngineError.destinationUnwritable(path: url.path, reason: "无法续写目标文件")
-            }
-        }
-
-        guard fileManager.createFile(atPath: url.path, contents: nil, attributes: nil),
-              let handle = try? FileHandle(forWritingTo: url) else {
-            throw CopyEngineError.destinationUnwritable(path: url.path, reason: "无法创建目标文件")
-        }
-        return (handle, 0)
-    }
 }
 
 // MARK: - 任务级进度聚合
@@ -1085,7 +1131,8 @@ final class TaskProgressTracker: @unchecked Sendable {
     private let startedAt = Date()
     private let emitInterval: TimeInterval = 0.1
 
-    init(totalItems: Int, totalBytes: Int64, skippedItems: Int, completedItems: Int) {
+    init(totalItems: Int, totalBytes: Int64, skippedItems: Int, completedItems: Int, finishedBytes: Int64 = 0) {
+        self.finishedBytes = finishedBytes
         self.totalItems = totalItems
         self.totalBytes = totalBytes
         self.skippedItems = skippedItems

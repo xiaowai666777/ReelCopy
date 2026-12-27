@@ -50,6 +50,7 @@ struct StorageVolume: Identifiable, Hashable {
     var isSystemVolume: Bool
     var bsdName: String?
     var deviceModel: String?
+    let volumeUUID: String?
 
     var scanState: VolumeScanState
     var lastScanDate: Date?
@@ -94,6 +95,7 @@ struct StorageVolume: Identifiable, Hashable {
         self.isSystemVolume = isSystemVolume
         self.bsdName = bsdName
         self.deviceModel = deviceModel
+        self.volumeUUID = try? mountURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
         self.scanState = scanState
         self.lastScanDate = lastScanDate
         self.assetCount = assetCount

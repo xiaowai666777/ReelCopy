@@ -513,7 +513,7 @@ final class WorkspaceViewModel: ObservableObject {
             && !sessions.selectedAssets.isEmpty
             && setup.destinationURL != nil
             && setup.namingRule.isUsable
-            && !queue.isBusy
+            && !isFormatting && !isDeletingSession
     }
 
     var copyBlockReason: String? {
@@ -522,7 +522,7 @@ final class WorkspaceViewModel: ObservableObject {
         if sessions.selectedAssets.isEmpty { return "请先勾选要拷贝的素材" }
         if setup.destinationURL == nil { return "请先选择目标目录" }
         if !setup.namingRule.isUsable { return setup.namingRule.invalidReason }
-        if queue.isBusy { return "已有任务正在执行，可在队列中继续添加" }
+        if isFormatting || isDeletingSession { return "请等待存储卡操作完成" }
         return nil
     }
 
@@ -626,6 +626,7 @@ final class WorkspaceViewModel: ObservableObject {
     }
 
     private func performCopy(volume: StorageVolume, createFormatSubfolders: Bool) {
+        guard !isFormatting && !isDeletingSession else { errorMessage = "存储卡操作尚未完成"; return }
         guard let task = setup.makeTask(volume: volume,
                                         assets: sessions.selectedAssets,
                                         sessions: sessions.sessions,
@@ -709,6 +710,7 @@ final class WorkspaceViewModel: ObservableObject {
     // MARK: - 格式化（双重确认）
 
     func beginFormat(volume: StorageVolume) {
+        guard !env.taskQueue.isBusy && !isDeletingSession else { errorMessage = "拷贝或删除尚未完成，不能格式化"; return }
         guard env.formatService.canFormat(volume: volume) else {
             errorMessage = "该卷不可格式化：\(volume.name)"
             return
@@ -740,6 +742,7 @@ final class WorkspaceViewModel: ObservableObject {
 
     func performFormat() {
         guard let volume = formatTargetVolume else { return }
+        guard !env.taskQueue.isBusy && !isDeletingSession && !isFormatting else { formatErrorMessage = "仍有任务进行中，请等待结束"; return }
         guard env.formatService.validateConfirmation(formatConfirmText) else {
             formatErrorMessage = "请完整输入「\(FormatService.confirmationPhrase)」"
             return
@@ -856,6 +859,17 @@ final class WorkspaceViewModel: ObservableObject {
             return
         }
 
+        guard !isFormatting, !isDeletingSession, let session = sessions.sessions.first(where: { $0.id == preflight.sessionID }),
+              let volume = resolveVolume(for: session), volume.mountURL.path == preflight.volumeMountPath,
+              !env.taskQueue.uses(volume) else {
+            deleteErrorMessage = "设备或任务状态已变化，请结束相关任务并重新扫描"
+            return
+        }
+        let latest = env.deletionService.preflight(session: session, volume: volume, activeTasks: env.taskQueue.tasks)
+        guard latest.isAllowed, latest.files == preflight.files else {
+            deleteErrorMessage = "待删清单已发生变化，请关闭后重新确认"
+            return
+        }
         isDeletingSession = true
         deleteErrorMessage = nil
         deleteOutcome = nil
