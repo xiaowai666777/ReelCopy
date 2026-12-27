@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleExecutable</key>
+	<string>ReelCopy</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.reelcopy.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>ReelCopy</string>
+	<key>CFBundleDisplayName</key>
+	<string>拓卡 ReelCopy</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>ReelCopy 1.0.0</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>ReelCopy 需要访问存储卡以读取并拷贝影视素材。</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>ReelCopy 需要访问桌面以存放拷贝的素材。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>ReelCopy 需要访问文稿目录以存放拷贝的素材。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>ReelCopy 需要访问下载目录以存放拷贝的素材。</string>
+</dict>
+</plist>

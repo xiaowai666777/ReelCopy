@@ -1,0 +1,20 @@
+# SwiftPM 构建产物
+.build/
+.swiftpm/
+Package.resolved
+
+# 打包与发布产物
+dist/
+
+# 测试证据
+evidence/
+
+# macOS 系统垃圾
+.DS_Store
+._*
+
+# 编辑器
+.vscode/
+.idea/
+*.xcodeproj/
+xcuserdata/
